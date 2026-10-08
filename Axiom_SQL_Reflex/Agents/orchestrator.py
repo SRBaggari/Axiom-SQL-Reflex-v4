@@ -81,8 +81,16 @@ def reflex_orchestrator(
         # =====================================================
         focused_tables = schema_context["expanded_tables"]
 
+        # Include each table's columns so the architect can't guess names
+        table_lines = {
+            t: next(
+                (s for s in schema_texts if s.startswith(f"table {t} with columns")),
+                f"table {t}"
+            )
+            for t in focused_tables
+        }
         focused_schema_text = "\n".join(
-            f"- {t}" for t in focused_tables
+            f"- {line}" for line in table_lines.values()
         )
 
         candidates = architect_ensemble(
