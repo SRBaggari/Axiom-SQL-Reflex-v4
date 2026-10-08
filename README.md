@@ -302,6 +302,22 @@ The project is modular under `/agents/`:
 - `orchestrator.py`  
 - `schema_registry.py`  
 
+### Local Web App
+
+`web_app.py` serves a small UI for asking questions against any Spider database.
+
+Prerequisites:
+- Spider databases extracted to `Data/Spider/database/`
+- Schema artifacts built by `Notebooks/01b_build_all_schema_graphs.ipynb` (`Schemas/spider/*.pkl`)
+- `deepseek-coder-6.7b-instruct.Q4_K_M.gguf` and `mistral-7b-instruct-v0.2.Q4_K_M.gguf` in `models/`
+
+```bash
+pip install fastapi uvicorn
+python web_app.py          # then open http://127.0.0.1:8765
+```
+
+Set `AXIOM_PORT` to use a different port. Models load once at startup (about a minute); each question takes roughly a minute on CPU.
+
 ---
 
 ## Limitations (Honest)

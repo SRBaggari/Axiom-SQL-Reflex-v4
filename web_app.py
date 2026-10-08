@@ -1,0 +1,190 @@
+"""
+Axiom SQL-Reflex v4 – local web UI
+
+Run:  .\venv\Scripts\python web_app.py   then open http://127.0.0.1:8765
+Loads the local models once, then answers questions against any
+Spider database through the full reflex pipeline.
+"""
+
+import os
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from threading import Lock
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+
+import uvicorn
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+from llama_cpp import Llama
+from pydantic import BaseModel
+
+import agents.schema_registry as schema_registry
+from agents.orchestrator import reflex_orchestrator
+
+MODELS_DIR = ROOT / "models"
+DB_ROOT = ROOT / "Data" / "Spider" / "database"
+schema_registry.SCHEMA_ROOT = ROOT / "Schemas"
+
+
+def load(name: str, n_ctx: int = 2048) -> Llama:
+    print(f"Loading {name} ...", flush=True)
+    return Llama(model_path=str(MODELS_DIR / name), n_ctx=n_ctx,
+                 n_threads=8, n_batch=256, verbose=False)
+
+
+LLM_LARGE = load("deepseek-coder-6.7b-instruct.Q4_K_M.gguf")
+LLM_MEDIUM = load("mistral-7b-instruct-v0.2.Q4_K_M.gguf")
+# TinyLlama (the README's critic) cannot emit the JSON verdict the critic
+# parses, so every answer was rejected; Mistral does it reliably.
+LLM_CRITIC = LLM_MEDIUM
+RUN_LOCK = Lock()  # llama.cpp models are not safe to share across threads
+
+DATABASES = sorted(
+    p.stem for p in (ROOT / "Schemas" / "spider").glob("*.pkl")
+    if (DB_ROOT / p.stem / f"{p.stem}.sqlite").exists()
+)
+
+app = FastAPI(title="Axiom SQL-Reflex v4")
+
+
+class QueryRequest(BaseModel):
+    question: str
+    db_id: str
+
+
+def preview_rows(db_path: Path, sql: str, limit: int = 50):
+    """Re-run the accepted SQL read-only so the UI can show actual rows."""
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        cur = con.execute(sql)
+        cols = [d[0] for d in cur.description or []]
+        return cols, [list(map(str, r)) for r in cur.fetchmany(limit)]
+    finally:
+        con.close()
+
+
+def table_list(db_path: Path):
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        tables = [r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        return {t: [c[1] for c in con.execute(f'PRAGMA table_info("{t}")')]
+                for t in tables}
+    finally:
+        con.close()
+
+
+@app.get("/api/databases")
+def databases():
+    return DATABASES
+
+
+@app.get("/api/schema/{db_id}")
+def schema(db_id: str):
+    if db_id not in DATABASES:
+        raise HTTPException(404, "Unknown database")
+    return table_list(DB_ROOT / db_id / f"{db_id}.sqlite")
+
+
+@app.post("/api/query")
+def query(req: QueryRequest):
+    if req.db_id not in DATABASES:
+        raise HTTPException(404, "Unknown database")
+    db_path = DB_ROOT / req.db_id / f"{req.db_id}.sqlite"
+    s = schema_registry.load_schema_for_db(req.db_id, "spider")
+
+    start = time.time()
+    with RUN_LOCK:
+        result = reflex_orchestrator(
+            question=req.question,
+            schema_text=s["schema_text"],
+            db_path=db_path,
+            graph=s["graph"],
+            schema_texts=s["schema_texts"],
+            schema_ids=s["schema_ids"],
+            embedder=s["embedder"],
+            faiss_index=s["faiss_index"],
+            doc_tokens=s["doc_tokens"],
+            df_stats=s["df"],
+            llm_large=LLM_LARGE,
+            llm_medium=LLM_MEDIUM,
+            critic_llm_param=LLM_CRITIC,
+            max_retries=3,
+        )
+    result["seconds"] = round(time.time() - start, 1)
+
+    if result.get("status") == "success" and result.get("sql"):
+        try:
+            result["columns"], result["data"] = preview_rows(db_path, result["sql"])
+        except Exception as e:
+            result["preview_error"] = str(e)
+    return result
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return PAGE
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axiom SQL-Reflex</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--fg:#1d1d1b;--muted:#6b6b66;--line:#e2e2dc;--accent:#2f5bd3;--ok:#1e7a46;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1d;--fg:#ececea;--muted:#9a9a94;--line:#33332f;--accent:#7c9cff;--ok:#5cc58b;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:32px 16px}
+h1{font-size:22px;margin:0 0 4px}p.sub{color:var(--muted);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+label{font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
+select,textarea{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+textarea{min-height:80px;resize:vertical}.row{display:grid;grid-template-columns:240px 1fr;gap:16px}
+@media (max-width:640px){.row{grid-template-columns:1fr}}
+button{margin-top:12px;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap;margin:8px 0 0}
+.tables{font-size:13px;color:var(--muted);max-height:180px;overflow:auto}.tables b{color:var(--fg)}
+.status{font-weight:600}.ok{color:var(--ok)}.bad{color:var(--bad)}.meta{color:var(--muted);font-size:13px}
+.scroll{overflow:auto;max-height:420px;margin-top:10px}table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap}th{position:sticky;top:0;background:var(--card)}
+</style></head><body><main>
+<h1>Axiom SQL-Reflex v4</h1>
+<p class="sub">Ask a question in plain English. Local models generate SQL, run it safely and check the answer. Runs on CPU, so each question can take a few minutes.</p>
+<div class="card"><div class="row">
+<div><label for="db">Database</label><select id="db"></select>
+<div class="tables" id="tables" style="margin-top:10px"></div></div>
+<div><label for="q">Question</label><textarea id="q" placeholder="How many singers are there?"></textarea>
+<button id="go">Generate SQL</button> <span class="meta" id="timer"></span></div>
+</div></div>
+<div class="card" id="out" hidden></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function loadSchema(){const s=await (await fetch('/api/schema/'+$('db').value)).json();
+ $('tables').innerHTML=Object.entries(s).map(([t,c])=>'<div><b>'+esc(t)+'</b>('+c.map(esc).join(', ')+')</div>').join('');}
+(async()=>{const dbs=await (await fetch('/api/databases')).json();
+ $('db').innerHTML=dbs.map(d=>'<option'+(d==='concert_singer'?' selected':'')+'>'+esc(d)+'</option>').join('');
+ $('db').onchange=loadSchema;loadSchema();})();
+$('go').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
+ $('go').disabled=true;const t0=Date.now();const tick=setInterval(()=>$('timer').textContent='Working… '+Math.round((Date.now()-t0)/1000)+'s',1000);
+ const out=$('out');out.hidden=false;out.innerHTML='<span class="meta">Running the agent pipeline…</span>';
+ try{const r=await fetch('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,db_id:$('db').value})});
+  const d=await r.json();let h;
+  if(d.status==='success'){h='<div class="status ok">Answer found</div><div class="meta">confidence '+d.confidence+' · '+d.iterations+' iteration(s) · '+d.seconds+'s</div><pre>'+esc(d.sql)+'</pre>';
+   if(d.columns&&d.columns.length)h+='<div class="scroll"><table><tr>'+d.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>'+d.data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</table></div>';
+   if(d.preview_error)h+='<div class="meta bad">Could not show rows: '+esc(d.preview_error)+'</div>';}
+  else h='<div class="status bad">No answer</div><div class="meta">'+esc(d.reason||d.detail||'unknown error')+(d.seconds?' · '+d.seconds+'s':'')+'</div>';
+  out.innerHTML=h;}catch(e){out.innerHTML='<div class="status bad">Request failed</div><div class="meta">'+esc(e)+'</div>';}
+ clearInterval(tick);$('timer').textContent='';$('go').disabled=false;};
+</script></main></body></html>"""
+
+
+if __name__ == "__main__":
+    port = int(os.getenv("AXIOM_PORT", "8765"))
+    print(f"{len(DATABASES)} databases ready -> http://127.0.0.1:{port}", flush=True)
+    uvicorn.run(app, host="127.0.0.1", port=port)

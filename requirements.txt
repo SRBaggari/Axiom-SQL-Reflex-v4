@@ -12,3 +12,5 @@ llama-cpp-python==0.2.27
 jupyter
 ipykernel
 tqdm
+fastapi
+uvicorn
