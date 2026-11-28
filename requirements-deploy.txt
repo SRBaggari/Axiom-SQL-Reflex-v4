@@ -12,6 +12,10 @@ networkx==3.7
 # 0.3.2 from the CPU index runs on AVX2-only CPUs; see requirements.txt.
 llama-cpp-python==0.3.2
 
+# Voice questions (local Whisper). av 16+ breaks faster-whisper 1.2 decoding.
+faster-whisper==1.2.1
+av==15.1.0
+
 fastapi==0.165.0
 uvicorn==0.54.0
 pydantic==2.14.4

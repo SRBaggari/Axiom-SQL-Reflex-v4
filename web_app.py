@@ -8,6 +8,7 @@ Spider database through the full reflex pipeline.
 
 import base64
 import hmac
+import io
 import json
 import os
 import sqlite3
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, Response
 from llama_cpp import Llama
 from pydantic import BaseModel
@@ -69,6 +71,23 @@ else:
     LLM_CRITIC = None
 RUN_LOCK = Lock()  # llama.cpp models are not safe to share across threads
 ANSWERS = {}  # (db_id, normalized question) -> accepted result
+
+# Voice questions are transcribed locally with Whisper (faster-whisper), so
+# audio never leaves the machine. Loaded on the first voice request.
+WHISPER_MODEL = os.getenv("AXIOM_WHISPER", "base.en")
+MAX_AUDIO_BYTES = 5 * 1024 * 1024  # a 30 s browser recording is ~0.3 MB
+WHISPER_LOCK = Lock()
+_whisper = None
+
+
+def get_whisper():
+    global _whisper
+    if _whisper is None:
+        from faster_whisper import WhisperModel
+        print(f"Loading Whisper {WHISPER_MODEL} ...", flush=True)
+        _whisper = WhisperModel(WHISPER_MODEL, device="cpu",
+                                compute_type="int8", cpu_threads=THREADS)
+    return _whisper
 
 DATABASES = sorted(
     p.stem for p in (ROOT / "Schemas" / "spider").glob("*.pkl")
@@ -178,6 +197,36 @@ def table_rows(db_id: str, table: str, limit: int = 200):
     return {"table": table, "columns": cols, "data": rows, "total": total}
 
 
+@app.post("/api/transcribe")
+async def transcribe(request: Request, db_id: str = ""):
+    """Turn a recorded voice question (webm/ogg/mp4/wav) into text."""
+    audio = await request.body()
+    if not audio:
+        raise HTTPException(400, "No audio received")
+    if len(audio) > MAX_AUDIO_BYTES:
+        raise HTTPException(413, "Recording is too long")
+
+    # Table names as a hint, so Whisper spells the database's own terms.
+    prompt = None
+    if db_id in DATABASES:
+        tables = table_list(DB_ROOT / db_id / f"{db_id}.sqlite")
+        prompt = ("A question about a database with tables "
+                  + ", ".join(t.replace("_", " ") for t in tables) + ".")
+
+    def run() -> str:
+        with WHISPER_LOCK:
+            segments, _ = get_whisper().transcribe(
+                io.BytesIO(audio), beam_size=1, vad_filter=True,
+                initial_prompt=prompt)
+            return " ".join(s.text.strip() for s in segments).strip()
+
+    try:
+        text = await run_in_threadpool(run)
+    except Exception as e:
+        raise HTTPException(400, f"Could not read the recording: {e}")
+    return {"text": text[:MAX_QUESTION_CHARS]}
+
+
 @app.get("/api/examples/{db_id}")
 def examples(db_id: str):
     if db_id not in DATABASES:
@@ -264,6 +313,8 @@ textarea{min-height:80px;resize:vertical}.row{display:grid;grid-template-columns
 button{margin-top:12px;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;cursor:pointer}
 button:disabled{opacity:.5;cursor:wait}
 button.open{margin:0 6px 2px 0;padding:1px 8px;font-size:12px;border-radius:6px}
+#mic{background:var(--card);color:var(--accent);border:1px solid var(--accent)}
+#mic.rec{background:var(--bad);color:#fff;border-color:var(--bad)}
 .tables div{margin-bottom:4px}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap;margin:8px 0 0}
 .tables{font-size:13px;color:var(--muted);max-height:180px;overflow:auto}.tables b{color:var(--fg)}
@@ -277,7 +328,7 @@ th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white
 <div><label for="db">Database</label><select id="db"></select>
 <div class="tables" id="tables" style="margin-top:10px"></div></div>
 <div><label for="q">Question</label><textarea id="q" placeholder=""></textarea>
-<button id="go">Generate SQL</button> <span class="meta" id="timer"></span></div>
+<button id="go">Generate SQL</button> <button id="mic" type="button" title="Ask your question by voice">🎤 Speak</button> <span class="meta" id="timer"></span></div>
 </div></div>
 <div class="card" id="tview" hidden></div>
 <div class="card" id="out" hidden></div>
@@ -313,6 +364,28 @@ $('go').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
    if(d.best_sql)h+='<label style="margin-top:12px">Best attempt (not verified) · '+esc(d.best_reason||'')+'</label><pre>'+esc(d.best_sql)+'</pre>'+rows();}
   out.innerHTML=h;}catch(e){out.innerHTML='<div class="status bad">Request failed</div><div class="meta">'+esc(e)+'</div>';}
  clearInterval(tick);$('timer').textContent='';$('go').disabled=false;};
+// Voice: record in the browser, transcribe on the server, then ask.
+let rec=null,stopTimer=null;
+$('mic').onclick=async()=>{
+ if(rec&&rec.state==='recording'){rec.stop();return;}
+ if(!navigator.mediaDevices||!window.MediaRecorder){$('timer').textContent='Voice needs a browser with microphone access over https or localhost.';return;}
+ let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}
+ catch(e){$('timer').textContent='Microphone not available: '+e.message;return;}
+ const chunks=[];rec=new MediaRecorder(stream);
+ rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+ rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearTimeout(stopTimer);
+  $('mic').textContent='🎤 Speak';$('mic').classList.remove('rec');$('mic').disabled=true;
+  $('timer').textContent='Turning speech into text…';
+  try{const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});
+   const r=await fetch('/api/transcribe?db_id='+encodeURIComponent($('db').value),{method:'POST',headers:{'Content-Type':blob.type||'application/octet-stream'},body:blob});
+   const d=await r.json();if(!r.ok)throw d.detail||r.status;
+   if(!d.text){$('timer').textContent="Didn't catch that, please try again.";}
+   else{$('q').value=d.text;$('timer').textContent='';$('go').click();}}
+  catch(e){$('timer').textContent='Voice failed: '+e;}
+  $('mic').disabled=false;};
+ rec.start();$('mic').textContent='■ Stop';$('mic').classList.add('rec');
+ $('timer').textContent='Listening… click Stop when you are done.';
+ stopTimer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},30000);};
 </script></main></body></html>"""
 
 

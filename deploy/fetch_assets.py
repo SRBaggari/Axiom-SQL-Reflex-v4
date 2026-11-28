@@ -3,7 +3,7 @@ Download and build everything web_app.py needs that is not in git:
 
   1. Spider databases  -> Data/Spider/database/   (~200 MB zip, 840 MB unpacked)
   2. DeepSeek GGUF     -> models/                 (~4 GB; Mistral too if AXIOM_MODELS=both)
-  3. MiniLM embedder and DuckDB's sqlite extension (into their caches)
+  3. MiniLM embedder, Whisper (voice questions) and DuckDB's sqlite extension
   4. Schema artifacts  -> Schemas/spider/*.pkl
 
 Steps whose output already exists are skipped, so it is safe to re-run.
@@ -90,9 +90,12 @@ def fetch_models() -> None:
 def warm_caches() -> None:
     import duckdb
     from agents.embeddings import HFTextEmbedder
+    from faster_whisper import WhisperModel
     duckdb.connect().execute("INSTALL sqlite;")
     HFTextEmbedder()
-    print("Embedder and DuckDB sqlite extension cached")
+    WhisperModel(os.getenv("AXIOM_WHISPER", "base.en"), device="cpu",
+                 compute_type="int8")
+    print("Embedder, Whisper model and DuckDB sqlite extension cached")
 
 
 def build_schemas() -> None:
