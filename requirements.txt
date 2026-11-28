@@ -13,7 +13,9 @@ sentence-transformers>=2.6
 faiss-cpu>=1.7.4
 networkx>=3.2
 
-llama-cpp-python>=0.2.27
+# 0.3.2 from the CPU index runs on AVX2-only CPUs; newer PyPI wheels crash
+# with 0xc000001d (illegal instruction) on e.g. Ryzen 5000.
+llama-cpp-python==0.3.2
 
 fastapi>=0.110
 uvicorn>=0.27
