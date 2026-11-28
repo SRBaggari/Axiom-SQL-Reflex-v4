@@ -1,16 +1,25 @@
-duckdb==0.10.2
-pandas==2.1.4
-numpy==1.26.4
-pyarrow==15.0.0
+# Python 3.10-3.12 (3.13+/3.14 lack wheels for several of these).
+# Windows/Linux CPU install:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+numpy>=1.26,<2.3
+pandas>=2.1
+pyarrow>=15
+duckdb>=0.10
 
-sentence-transformers==2.6.1
-faiss-cpu==1.7.4
-networkx==3.2.1
+torch>=2.2
+transformers>=4.36
+sentence-transformers>=2.6
+faiss-cpu>=1.7.4
+networkx>=3.2
 
-llama-cpp-python==0.2.27
+llama-cpp-python>=0.2.27
+
+fastapi>=0.110
+uvicorn>=0.27
+pydantic>=2
 
 jupyter
 ipykernel
 tqdm
-fastapi
-uvicorn
+matplotlib

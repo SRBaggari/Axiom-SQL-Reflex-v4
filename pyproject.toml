@@ -17,7 +17,7 @@ maintainers = [
   { name = "Dhadi Sai Praneeth Reddy" }
 ]
 
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.13"
 
 keywords = [
   "text-to-sql",
@@ -56,6 +56,11 @@ dependencies = [
 
   # Local LLM runtime
   "llama-cpp-python>=0.2.20",
+  "torch>=2.2",
+
+  # Web app
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
 
   # Utilities
   "tqdm>=4.66",
@@ -89,12 +94,6 @@ packages = ["axiom_sql_reflex"]
 
 [tool.setuptools.package-data]
 axiom_sql_reflex = ["py.typed"]
-
-dependencies = [
-  ...
-  "fastapi>=0.110",
-  "uvicorn>=0.27",
-]
 
 
 [tool.black]
