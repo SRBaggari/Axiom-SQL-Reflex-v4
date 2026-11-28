@@ -295,77 +295,193 @@ def index():
     return PAGE
 
 
-PAGE = """<!doctype html>
+PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Axiom SQL-Reflex</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b5bf0'/%3E%3Cpath d='M9 22l7-13 7 13M12 17h8' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
-:root{--bg:#f7f7f5;--card:#fff;--fg:#1d1d1b;--muted:#6b6b66;--line:#e2e2dc;--accent:#2f5bd3;--ok:#1e7a46;--bad:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1d;--fg:#ececea;--muted:#9a9a94;--line:#33332f;--accent:#7c9cff;--ok:#5cc58b;--bad:#ff8a80}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
-main{max-width:960px;margin:0 auto;padding:32px 16px}
-h1{font-size:22px;margin:0 0 4px}p.sub{color:var(--muted);margin:0 0 24px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
-label{font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
-select,textarea{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
-textarea{min-height:80px;resize:vertical}.row{display:grid;grid-template-columns:240px 1fr;gap:16px}
-@media (max-width:640px){.row{grid-template-columns:1fr}}
-button{margin-top:12px;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;cursor:pointer}
-button:disabled{opacity:.5;cursor:wait}
-button.open{margin:0 6px 2px 0;padding:1px 8px;font-size:12px;border-radius:6px}
-#mic{background:var(--card);color:var(--accent);border:1px solid var(--accent)}
-#mic.rec{background:var(--bad);color:#fff;border-color:var(--bad)}
-.tables div{margin-bottom:4px}
-pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap;margin:8px 0 0}
-.tables{font-size:13px;color:var(--muted);max-height:180px;overflow:auto}.tables b{color:var(--fg)}
-.status{font-weight:600}.ok{color:var(--ok)}.bad{color:var(--bad)}.meta{color:var(--muted);font-size:13px}
-.scroll{overflow:auto;max-height:420px;margin-top:10px}table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap}th{position:sticky;top:0;background:var(--card)}
-</style></head><body><main>
-<h1>Axiom SQL-Reflex v4</h1>
-<p class="sub">Ask a question in plain English. Local models generate SQL, run it safely and check the answer. Runs on CPU, so each question can take a few minutes.</p>
-<div class="card"><div class="row">
-<div><label for="db">Database</label><select id="db"></select>
-<div class="tables" id="tables" style="margin-top:10px"></div></div>
-<div><label for="q">Question</label><textarea id="q" placeholder=""></textarea>
-<button id="go">Generate SQL</button> <button id="mic" type="button" title="Ask your question by voice">🎤 Speak</button> <span class="meta" id="timer"></span></div>
-</div></div>
-<div class="card" id="tview" hidden></div>
-<div class="card" id="out" hidden></div>
+:root{--bg:#f4f5fb;--card:#fff;--fg:#151826;--muted:#6b7080;--line:#e6e8f0;--soft:#f7f8fc;
+ --accent:#5b5bf0;--accent2:#9b5cf6;--ring:rgba(91,91,240,.18);--chip:rgba(91,91,240,.08);
+ --ok:#12805c;--okbg:#e5f6ee;--warn:#9a5b00;--warnbg:#fff3dc;--bad:#d1342f;
+ --code:#11142a;--codefg:#e4e6f5;--k:#a5b4fc;--s:#86efac;--n:#fcd34d;
+ --shadow:0 1px 2px rgba(16,24,40,.05),0 10px 30px rgba(16,24,40,.07)}
+@media (prefers-color-scheme:dark){:root{--bg:#0d0f17;--card:#151824;--fg:#e8e9f2;--muted:#9aa0b5;--line:#252a3b;--soft:#1a1e2c;--accent:#8b8bff;--accent2:#b48cff;
+ --ring:rgba(124,124,255,.28);--chip:rgba(124,124,255,.14);--okbg:#0f2a20;--ok:#4ade9b;--warnbg:#2c2110;--warn:#fbbf62;
+ --code:#0a0c18;--shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+.hero{background:radial-gradient(1200px 400px at 10% -20%,rgba(255,255,255,.18),transparent),linear-gradient(120deg,#4f46e5,#7c3aed 55%,#a855f7);color:#fff;padding:34px 0 84px}
+.brand{display:flex;align-items:center;gap:16px}
+.logo{width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);display:grid;place-items:center;backdrop-filter:blur(6px)}
+.hero h1{margin:0;font-size:28px;letter-spacing:-.02em}
+.hero p{margin:2px 0 0;opacity:.88;font-size:16px}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.badges span{font-size:13px;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25)}
+.grid{display:grid;grid-template-columns:310px 1fr;gap:20px;margin-top:-56px;align-items:start}
+@media (max-width:880px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow)}
+.main{display:flex;flex-direction:column;gap:20px;min-width:0}
+label,.label{display:block;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+select,textarea{width:100%;font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:11px 13px;transition:border-color .15s,box-shadow .15s}
+select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--ring)}
+textarea{font-size:17px;min-height:96px;resize:vertical}
+.side-head{display:flex;justify-content:space-between;align-items:center;margin:20px 0 8px}
+.side-head .label{margin:0}
+.count{font-size:12px;color:var(--accent);background:var(--chip);padding:2px 9px;border-radius:999px;font-weight:600}
+.tables{max-height:62vh;overflow:auto;margin:0 -6px;padding:0 6px}
+.tbl{padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:var(--soft)}
+.tbl-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tbl-head b{font-size:14px;word-break:break-all}
+.cols{font-size:12.5px;color:var(--muted);margin-top:4px;line-height:1.5}
+button{font:inherit;cursor:pointer;border-radius:12px;transition:transform .12s,box-shadow .15s,background .15s,opacity .15s}
+button:disabled{opacity:.55;cursor:not-allowed;transform:none!important}
+.primary{background:linear-gradient(120deg,var(--accent),var(--accent2));color:#fff;border:0;padding:12px 22px;font-weight:650;box-shadow:0 6px 18px rgba(91,91,240,.35)}
+.primary:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 10px 24px rgba(91,91,240,.42)}
+.ghost{background:transparent;color:var(--accent);border:1px solid var(--line);padding:3px 10px;font-size:12.5px;font-weight:600;border-radius:9px;white-space:nowrap}
+.ghost:hover{background:var(--chip);border-color:transparent}
+.mic{background:var(--card);color:var(--fg);border:1px solid var(--line);padding:11px 18px;font-weight:600}
+.mic:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.mic.rec{background:var(--bad);border-color:var(--bad);color:#fff;animation:pulse 1.4s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(209,52,47,.5)}70%{box-shadow:0 0 0 14px rgba(209,52,47,0)}100%{box-shadow:0 0 0 0 rgba(209,52,47,0)}}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+.status{color:var(--muted);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{background:var(--chip);color:var(--accent);border:0;padding:6px 12px;border-radius:999px;font-size:13px;text-align:left}
+.chip:hover{transform:translateY(-1px)}
+.hint{font-size:12.5px;color:var(--muted);margin-top:12px}
+kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:var(--soft)}
+.res-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pill{font-weight:650;font-size:13.5px;padding:5px 12px;border-radius:999px}
+.pill.ok{background:var(--okbg);color:var(--ok)}.pill.warn{background:var(--warnbg);color:var(--warn)}
+.meta{color:var(--muted);font-size:13px}
+.q-echo{font-size:17px;margin:14px 0 4px;font-weight:550}
+.big{font-size:44px;font-weight:750;letter-spacing:-.02em;margin:12px 0 2px;background:linear-gradient(120deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.section{margin-top:18px}
+.sql{position:relative}
+.sql pre{margin:0;background:var(--code);color:var(--codefg);border-radius:12px;padding:16px 18px;overflow:auto;white-space:pre-wrap;font:14px/1.6 ui-monospace,"Cascadia Code",Consolas,monospace}
+.sql .k{color:var(--k);font-weight:600}.sql .s{color:var(--s)}.sql .n{color:var(--n)}
+.copy{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.1);color:#e4e6f5;border:1px solid rgba(255,255,255,.18);padding:3px 10px;font-size:12px;border-radius:8px}
+.copy:hover{background:rgba(255,255,255,.2)}
+.tablewrap{overflow:auto;max-height:440px;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:8px 12px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--soft);font-weight:650;font-size:12.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+tbody tr:nth-child(even){background:var(--soft)}
+tbody tr:hover{background:var(--chip)}
+.note{font-size:13.5px;color:var(--muted);margin-top:6px}
+.err{color:var(--bad);font-size:13.5px;margin-top:8px}
+.loading{display:flex;gap:14px;align-items:flex-start}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--chip);border-top-color:var(--accent);animation:spin .8s linear infinite;flex:none;margin-top:2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.modal{position:fixed;inset:0;background:rgba(8,10,20,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;z-index:10}
+.modal[hidden]{display:none}
+.modal-box{width:min(1040px,96vw);max-height:88vh;overflow:auto}
+.modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
+.modal-head h3{margin:0;font-size:20px}
+.foot{color:var(--muted);font-size:13px;padding:28px 20px 36px;text-align:center}
+.foot a{color:var(--accent);text-decoration:none}
+</style></head><body>
+<header class="hero"><div class="wrap">
+ <div class="brand"><div class="logo"><svg width="28" height="28" viewBox="0 0 32 32"><path d="M9 23l7-14 7 14M12 18h8" stroke="white" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+ <div><h1>Axiom SQL-Reflex</h1><p>Ask a database anything in plain English, typed or spoken.</p></div></div>
+ <div class="badges"><span>🔒 Runs fully local</span><span>🧠 DeepSeek-Coder 6.7B</span><span>🎙️ Whisper voice input</span><span>🛡️ Read-only sandbox</span><span>🗂️ 166 Spider databases</span></div>
+</div></header>
+<main class="wrap grid">
+ <aside class="card">
+  <label for="db">Database</label><select id="db"></select>
+  <div class="side-head"><span class="label">Tables</span><span class="count" id="tcount">…</span></div>
+  <div class="tables" id="tables"></div>
+ </aside>
+ <section class="main">
+  <div class="card">
+   <label for="q">Your question</label>
+   <textarea id="q" rows="3" maxlength="500"></textarea>
+   <div class="chips" id="chips"></div>
+   <div class="actions">
+    <button id="go" class="primary">✨ Generate SQL</button>
+    <button id="mic" class="mic" type="button" title="Ask your question by voice">🎤 Speak</button>
+    <span class="status" id="timer"></span>
+   </div>
+   <div class="hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to ask · runs on a local CPU, usually 5–30 seconds per question</div>
+  </div>
+  <div class="card" id="out" hidden></div>
+ </section>
+</main>
+<div class="modal" id="tview" hidden><div class="card modal-box" id="tview-body"></div></div>
+<footer class="foot">Spider dataset (Yu et al., 2018) · Original project by Sai Praneeth Reddy Dhadi · <a href="https://github.com/SRBaggari/Axiom-SQL-Reflex-v4">Source on GitHub</a></footer>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function loadSchema(){const s=await (await fetch('/api/schema/'+$('db').value)).json();
- $('tables').innerHTML=Object.entries(s).map(([t,c])=>'<div><button class="open" data-t="'+esc(t)+'">Open</button><b>'+esc(t)+'</b>('+c.map(esc).join(', ')+')</div>').join('');
+const KW=new Set('select from where join inner left right outer full cross on group by order having limit offset as and or not in is null like between union all distinct count avg sum min max case when then else end desc asc exists with intersect except'.split(' '));
+function hl(sql){return String(sql).replace(/('(?:[^']|'')*'|"[^"]*"|[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|[\s\S])/g,t=>{
+ if(/^['"]/.test(t))return '<span class="s">'+esc(t)+'</span>';
+ if(/^\d/.test(t))return '<span class="n">'+t+'</span>';
+ if(/^[A-Za-z_]/.test(t)&&KW.has(t.toLowerCase()))return '<span class="k">'+esc(t)+'</span>';
+ return esc(t);});}
+const sqlBlock=sql=>'<div class="sql"><button class="copy" data-sql="'+esc(sql)+'">Copy</button><pre>'+hl(sql)+'</pre></div>';
+const tableHtml=(cols,rows)=>'<div class="tablewrap"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'
+ +rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+document.addEventListener('click',e=>{const b=e.target.closest('.copy');if(!b)return;
+ navigator.clipboard.writeText(b.dataset.sql).then(()=>{b.textContent='Copied ✓';setTimeout(()=>b.textContent='Copy',1500);});});
+
+async function loadSchema(){const db=$('db').value;
+ const s=await (await fetch('/api/schema/'+encodeURIComponent(db))).json();
+ $('tcount').textContent=Object.keys(s).length;
+ $('tables').innerHTML=Object.entries(s).map(([t,c])=>'<div class="tbl"><div class="tbl-head"><b>'+esc(t)+'</b><button class="ghost open" data-t="'+esc(t)+'">Open ↗</button></div><div class="cols">'+c.map(esc).join(' · ')+'</div></div>').join('');
  $('tables').querySelectorAll('button.open').forEach(b=>b.onclick=()=>openTable(b.dataset.t));
- $('tview').hidden=true;
- const ex=await (await fetch('/api/examples/'+$('db').value)).json();
- $('q').placeholder=ex.length?'e.g. '+ex[Math.floor(Math.random()*ex.length)]:'Ask a question about this database';}
-async function openTable(t){const v=$('tview');v.hidden=false;v.innerHTML='<span class="meta">Loading '+esc(t)+'…</span>';
+ const ex=await (await fetch('/api/examples/'+encodeURIComponent(db))).json();
+ const pick=ex.slice().sort(()=>Math.random()-.5).slice(0,3);
+ $('q').placeholder=pick.length?'e.g. '+pick[0]:'Ask a question about this database';
+ $('chips').innerHTML=pick.map(q=>'<button class="chip" type="button">'+esc(q)+'</button>').join('');
+ $('chips').querySelectorAll('.chip').forEach(c=>c.onclick=()=>{$('q').value=c.textContent;$('q').focus();});}
+
+const closeTable=()=>{$('tview').hidden=true;};
+$('tview').onclick=e=>{if(e.target===$('tview'))closeTable();};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTable();});
+async function openTable(t){const v=$('tview-body');$('tview').hidden=false;
+ v.innerHTML='<div class="loading"><span class="spin"></span><div>Loading '+esc(t)+'…</div></div>';
  try{const r=await fetch('/api/table/'+encodeURIComponent($('db').value)+'/'+encodeURIComponent(t));const d=await r.json();
   if(!r.ok)throw d.detail||r.status;
-  v.innerHTML='<div class="status">'+esc(d.table)+' <button class="open" id="tclose">Close</button></div><div class="meta">'+d.total+' row(s)'+(d.total>d.data.length?', showing the first '+d.data.length:'')+'</div>'
-   +'<div class="scroll"><table><tr>'+d.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>'+d.data.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</table></div>';
-  $('tclose').onclick=()=>v.hidden=true;v.scrollIntoView({behavior:'smooth',block:'nearest'});}
- catch(e){v.innerHTML='<div class="status bad">Could not open '+esc(t)+'</div><div class="meta">'+esc(e)+'</div>';}}
+  v.innerHTML='<div class="modal-head"><div><h3>'+esc(d.table)+'</h3><div class="meta">'+d.total+' row(s)'+(d.total>d.data.length?' · showing the first '+d.data.length:'')+' · '+d.columns.length+' column(s)</div></div><button class="ghost" id="tclose">Close ✕</button></div>'+tableHtml(d.columns,d.data);
+  $('tclose').onclick=closeTable;}
+ catch(e){v.innerHTML='<div class="modal-head"><h3>Could not open '+esc(t)+'</h3><button class="ghost" id="tclose">Close ✕</button></div><div class="err">'+esc(e)+'</div>';$('tclose').onclick=closeTable;}}
+
 (async()=>{const dbs=await (await fetch('/api/databases')).json();
  $('db').innerHTML=dbs.map(d=>'<option'+(d==='concert_singer'?' selected':'')+'>'+esc(d)+'</option>').join('');
  $('db').onchange=loadSchema;loadSchema();})();
-$('go').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
- $('go').disabled=true;const t0=Date.now();const tick=setInterval(()=>$('timer').textContent='Working… '+Math.round((Date.now()-t0)/1000)+'s',1000);
- const out=$('out');out.hidden=false;out.innerHTML='<span class="meta">Running the agent pipeline…</span>';
+
+function rowsHtml(d){let h='';
+ if(d.columns&&d.columns.length){
+  if(d.data.length===1&&d.columns.length===1)h+='<div class="big">'+esc(d.data[0][0])+'</div>';
+  h+='<div class="section"><span class="label">Result · '+d.data.length+' row(s)</span>'+tableHtml(d.columns,d.data)+'</div>';}
+ if(d.preview_error)h+='<div class="err">Could not run this SQL: '+esc(d.preview_error)+'</div>';
+ return h;}
+let busy=false;
+async function ask(){const q=$('q').value.trim();if(!q||busy)return;
+ busy=true;$('go').disabled=true;$('mic').disabled=true;const t0=Date.now();
+ const out=$('out');out.hidden=false;
+ out.innerHTML='<div class="loading"><span class="spin"></span><div><b>Working on it…</b><div class="meta">Finding the right tables, writing SQL, running it and checking the result · <span id="elapsed">0s</span></div></div></div>';
+ const tick=setInterval(()=>{const e=$('elapsed');if(e)e.textContent=Math.round((Date.now()-t0)/1000)+'s';},1000);
  try{const r=await fetch('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,db_id:$('db').value})});
   const d=await r.json();let h;
-  const rows=()=>{let t='';
-   if(d.columns&&d.columns.length)t+='<label style="margin-top:12px">Result · '+d.data.length+' row(s)</label><div class="scroll"><table><tr>'+d.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>'+d.data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</table></div>';
-   if(d.preview_error)t+='<div class="meta bad">Could not run this SQL: '+esc(d.preview_error)+'</div>';return t;};
-  if(d.status==='success'){h='<div class="status ok">Answer found</div><div class="meta">confidence '+d.confidence+' · '+d.iterations+' iteration(s) · '+(d.cached?'cached':d.seconds+'s')+(d.check?'<br>'+esc(d.check):'')+'</div><label style="margin-top:12px">SQL</label><pre>'+esc(d.sql)+'</pre>'+rows();}
-  else{h='<div class="status bad">No verified answer</div><div class="meta">'+esc(d.reason||d.detail||'unknown error')+(d.seconds?' · '+d.seconds+'s':'')+'</div>';
-   if(d.best_sql)h+='<label style="margin-top:12px">Best attempt (not verified) · '+esc(d.best_reason||'')+'</label><pre>'+esc(d.best_sql)+'</pre>'+rows();}
-  out.innerHTML=h;}catch(e){out.innerHTML='<div class="status bad">Request failed</div><div class="meta">'+esc(e)+'</div>';}
- clearInterval(tick);$('timer').textContent='';$('go').disabled=false;};
+  if(r.ok&&d.status==='success'){
+   const meta=[d.cached?'⚡ cached':'⏱ '+d.seconds+'s','confidence '+d.confidence,d.iterations+' round(s)'].join(' · ');
+   h='<div class="res-head"><span class="pill ok">✓ Answer found</span><span class="meta">'+meta+'</span></div><div class="q-echo">“'+esc(q)+'”</div>'
+    +(d.check?'<div class="note">'+esc(d.check)+'</div>':'')+rowsHtml(d)
+    +'<div class="section"><span class="label">SQL</span>'+sqlBlock(d.sql)+'</div>';}
+  else{h='<div class="res-head"><span class="pill warn">⚠ No verified answer</span><span class="meta">'+esc(d.reason||d.detail||'unknown error')+(d.seconds?' · ⏱ '+d.seconds+'s':'')+'</span></div><div class="q-echo">“'+esc(q)+'”</div>';
+   if(d.best_sql)h+='<div class="section"><span class="label">Best attempt (not verified)</span><div class="note">'+esc(d.best_reason||'')+'</div>'+sqlBlock(d.best_sql)+'</div>'+rowsHtml(d);}
+  out.innerHTML=h;}
+ catch(e){out.innerHTML='<div class="res-head"><span class="pill warn">Request failed</span></div><div class="err">'+esc(e)+'</div>';}
+ clearInterval(tick);busy=false;$('go').disabled=false;$('mic').disabled=false;}
+$('go').onclick=ask;
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();ask();}});
+
 // Voice: record in the browser, transcribe on the server, then ask.
 let rec=null,stopTimer=null;
+const setMic=on=>{$('mic').classList.toggle('rec',on);$('mic').textContent=on?'■ Stop':'🎤 Speak';};
 $('mic').onclick=async()=>{
  if(rec&&rec.state==='recording'){rec.stop();return;}
  if(!navigator.mediaDevices||!window.MediaRecorder){$('timer').textContent='Voice needs a browser with microphone access over https or localhost.';return;}
@@ -373,20 +489,17 @@ $('mic').onclick=async()=>{
  catch(e){$('timer').textContent='Microphone not available: '+e.message;return;}
  const chunks=[];rec=new MediaRecorder(stream);
  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
- rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearTimeout(stopTimer);
-  $('mic').textContent='🎤 Speak';$('mic').classList.remove('rec');$('mic').disabled=true;
-  $('timer').textContent='Turning speech into text…';
+ rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearTimeout(stopTimer);setMic(false);
+  $('mic').disabled=true;$('timer').textContent='Turning speech into text…';
   try{const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});
    const r=await fetch('/api/transcribe?db_id='+encodeURIComponent($('db').value),{method:'POST',headers:{'Content-Type':blob.type||'application/octet-stream'},body:blob});
    const d=await r.json();if(!r.ok)throw d.detail||r.status;
-   if(!d.text){$('timer').textContent="Didn't catch that, please try again.";}
-   else{$('q').value=d.text;$('timer').textContent='';$('go').click();}}
-  catch(e){$('timer').textContent='Voice failed: '+e;}
-  $('mic').disabled=false;};
- rec.start();$('mic').textContent='■ Stop';$('mic').classList.add('rec');
- $('timer').textContent='Listening… click Stop when you are done.';
+   if(!d.text){$('timer').textContent="Didn't catch that, please try again.";$('mic').disabled=false;}
+   else{$('q').value=d.text;$('timer').textContent='';$('mic').disabled=false;ask();}}
+  catch(e){$('timer').textContent='Voice failed: '+e;$('mic').disabled=false;}};
+ rec.start();setMic(true);$('timer').textContent='Listening… click Stop when you are done.';
  stopTimer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},30000);};
-</script></main></body></html>"""
+</script></body></html>"""
 
 
 if __name__ == "__main__":
