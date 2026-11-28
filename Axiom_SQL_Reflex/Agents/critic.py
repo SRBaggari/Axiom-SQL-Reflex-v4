@@ -182,6 +182,22 @@ def semantic_verifier(
             "reason": "Metric mismatch detected",
         }
 
+    # ---- No LLM critic: rule checks only ----
+    # A weak critic rejects correct SQL more often than it catches wrong
+    # SQL, so callers can pass llm=None to rely on the result itself.
+    if llm is None:
+        if not isinstance(df, pd.DataFrame):
+            return {"ok": False, "confidence": 0.0,
+                    "reason": "No result to check"}
+        if df.empty:
+            return {"ok": False, "confidence": 0.0,
+                    "reason": "Query returned no rows"}
+        if df.isna().all().all():
+            return {"ok": False, "confidence": 0.0,
+                    "reason": "Query returned only NULL values"}
+        return {"ok": True, "confidence": 0.7,
+                "reason": "Checked by rules (ran, returned rows, metric matches)"}
+
     result_summary = summarize_result(df)
 
     return run_llm_critic(

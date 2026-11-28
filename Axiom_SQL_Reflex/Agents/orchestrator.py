@@ -197,6 +197,7 @@ def reflex_orchestrator(
                     "status": "success",
                     "sql": sql,
                     "confidence": sem_v["confidence"],
+                    "check": sem_v["reason"],
                     "rows": exec_v.get("rows"),
                     "latency": exec_v.get("latency"),
                     "iterations": retries
