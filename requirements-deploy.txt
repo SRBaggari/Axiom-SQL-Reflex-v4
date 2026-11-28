@@ -1,0 +1,21 @@
+# Minimal runtime for web_app.py on a server (no Jupyter), pinned to the
+# versions tested together. Install torch first from the CPU index:
+#   pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements-deploy.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+numpy==2.2.6
+pandas==3.1.1
+duckdb==2.0.1
+transformers==5.24.1
+faiss-cpu==1.16.0
+networkx==3.7
+
+# 0.3.2 from the CPU index runs on AVX2-only CPUs; see requirements.txt.
+llama-cpp-python==0.3.2
+
+fastapi==0.165.0
+uvicorn==0.54.0
+pydantic==2.14.4
+
+# Asset download (deploy/fetch_assets.py)
+huggingface_hub==2.5.0
+gdown==6.5.2
