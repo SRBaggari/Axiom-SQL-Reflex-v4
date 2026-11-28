@@ -11,6 +11,21 @@ Built by **Axiom AI Studio (QwikZen)**
 
 ---
 
+## 🌐 Live Demo
+
+- **Link:** https://ash-fusion-qualified-cathedral.trycloudflare.com
+- **Login:** any user name, password `RfXL7JRpan_i`
+
+Pick a database, type a question in plain English, and the app shows the SQL
+it wrote together with the result rows. Each table can be opened and browsed.
+
+> The demo runs on the developer's own PC through a free Cloudflare Tunnel,
+> so it is only online while that PC is on, and the link changes whenever the
+> tunnel restarts. If it does not open, the demo is offline; you can run the
+> app yourself with the [setup steps](#-environment-setup) below.
+
+---
+
 ## Overview
 
 **Axiom SQL-Reflex v4** is an advanced multi-agent system for converting natural language questions into safe, correct, and executable SQL queries over real databases.
@@ -50,9 +65,11 @@ Result:
 ### 2. Multi-Model Architect (LLM Ensemble)
 SQL generation is performed using an **ensemble of local models**:
 
-- DeepSeek-Coder 6.7B (primary generator)  
-- Mistral-7B-Instruct (diverse candidate generator)  
-- TinyLlama-1.1B (used in critics)  
+- DeepSeek-Coder 6.7B (primary generator, greedy first candidate)
+- Mistral-7B-Instruct (diverse candidate generator and LLM critic, with `AXIOM_MODELS=both`)
+
+Candidates are generated one at a time through each model's chat template,
+and the loop stops at the first one that runs and passes the semantic check.
 
 Each candidate SQL is:
 - Schema-validated  
@@ -67,11 +84,12 @@ This mimics **self-consistency and hypothesis search** used in modern reasoning 
 ### 3. Execution Verifier (Safety + Cost Control)
 Before any SQL is accepted, it passes through:
 
-- `EXPLAIN ANALYZE` cost inspection  
-- Row-count estimation  
-- Execution timeout enforcement  
-- Dry-run simulation for WRITE queries  
-- Resource caps (latency + output size)  
+- `EXPLAIN ANALYZE` cost inspection (plain `EXPLAIN` for writes, so nothing executes early)
+- Row-count estimation
+- Execution timeout enforcement
+- Dry-run simulation for WRITE queries
+- Resource caps (latency + output size)
+- A locked-down DuckDB sandbox: databases attached read-only for reads, and no file access (`read_text`, `COPY`, `ATTACH`, `INSTALL` are all refused)
 
 This prevents:
 - Expensive runaway queries  
@@ -89,8 +107,10 @@ Beyond execution correctness, the system checks:
 - Are results empty or nonsensical?  
 
 This is implemented using:
-- Rule-based sanity checks  
-- A local LLM critic producing structured JSON verdicts  
+- Rule-based sanity checks (the SQL ran, returned non-NULL rows, and uses the aggregate the question asks for)
+- Optionally, a local LLM critic (Mistral) whose JSON verdict is constrained by llama.cpp's JSON mode
+
+SQL that fails to execute is never accepted, whatever the critic says.
 
 This moves evaluation from:
 > “Did it run?”  
@@ -164,7 +184,7 @@ flowchart TD
 
     subgraph Semantic Validation
         CR --> Rules[Rule Checks]
-        CR --> L3[TinyLlama Critic]
+        CR --> L3[Mistral Critic - optional]
     end
 
     Rules --> O[Reflex Orchestrator]
@@ -210,6 +230,11 @@ Each agent is modular and independently testable.
 ## Benchmarks & Evaluation
 
 All evaluations are **execution-grounded**, not string-match based.
+
+> **Note:** the numbers below were measured with an earlier version of the
+> pipeline. Since then the architect receives column names, uses each model's
+> chat template, and the default critic is rule-based, so they have not been
+> re-measured on the current code.
 
 ### Single-DB Evaluation (Spider: concert_singer)
 
@@ -285,7 +310,7 @@ No external APIs required.
 
 ## How to Run (High Level)
 
-> Full reproducible setup instructions can be added depending on how you want to publish.
+> Step-by-step instructions are in [Environment Setup](#-environment-setup) below.
 
 Typical flow:
 
@@ -309,20 +334,31 @@ The project is modular under `/agents/`:
 Prerequisites:
 - Spider databases extracted to `Data/Spider/database/`
 - Schema artifacts built by `python build_spider_schemas.py` (`Schemas/spider/*.pkl`)
-- `deepseek-coder-6.7b-instruct.Q4_K_M.gguf` and `mistral-7b-instruct-v0.2.Q4_K_M.gguf` in `models/`
+- `deepseek-coder-6.7b-instruct.Q4_K_M.gguf` in `models/` (downloaded on first start if missing; add `mistral-7b-instruct-v0.2.Q4_K_M.gguf` for `AXIOM_MODELS=both`)
 
 ```bash
-pip install fastapi uvicorn
 python web_app.py          # then open http://127.0.0.1:8765
 ```
 
-Set `AXIOM_PORT` to use a different port. Models load once at startup (about a minute).
+Models load once at startup (about a minute).
+
+Settings (environment variables):
+
+| Variable | Default | Effect |
+|---|---|---|
+| `AXIOM_MODELS` | `deepseek` | `both` also loads Mistral for extra candidates and the LLM critic |
+| `AXIOM_PASSWORD` | unset | Puts the whole app behind a login (any user name, this password) |
+| `AXIOM_HOST` / `PORT` | `127.0.0.1` / `8765` | Where the server listens (`0.0.0.0` on a server) |
+| `AXIOM_THREADS` | CPU count, max 8 | llama.cpp threads |
 
 By default only DeepSeek is loaded and answers are checked by rules (the SQL ran, returned non-NULL rows, and uses the aggregate the question asks for); questions take about 5-20 seconds and repeats come from a cache. Set `AXIOM_MODELS=both` to also load Mistral for extra candidates and an LLM critic; that needs about 9 GB of RAM for the models and is much slower on a 16 GB machine.
 
-Each table in the schema panel has an **Open** button that shows its rows.
+The question box suggests an example question for the selected database,
+each table in the schema panel has an **Open** button that shows its rows,
+and when no answer can be verified the app still shows its best SQL attempt,
+why it was rejected, and the rows it returns.
 
-To put the app online for free, see [DEPLOY.md](DEPLOY.md) (Hugging Face Spaces, free CPU tier).
+To put the app online for free, see [DEPLOY.md](DEPLOY.md).
 
 ---
 
@@ -332,9 +368,10 @@ This project intentionally documents limitations:
 
 - No fine-tuning (pure inference)  
 - Limited by local model capabilities (6–7B range)  
-- Latency is high due to multi-agent loops  
-- Cross-DB generalization remains challenging  
-- Semantic critic occasionally unreliable (small model)  
+- Latency depends heavily on RAM: two 7B models on a 16 GB machine swap and take minutes per question; DeepSeek alone takes about 5–20 s
+- Cross-DB generalization remains challenging
+- Semantic critic unreliable with small models: DeepSeek-Coder as critic rejected correct SQL, which is why the default check is rule-based
+- Rule checks cannot catch logically wrong SQL that runs (e.g. counting only singers who appear in a concert)
 
 These are **known research challenges**, not bugs.
 
@@ -392,11 +429,17 @@ Download `spider_data.zip` from https://yale-lily.github.io/spider and copy its
 
 ### 3. Models
 
-Put these GGUF files in `models/` (from Hugging Face, `TheBloke/*-GGUF` repos):
+The web app needs only DeepSeek and downloads it on first start. To fetch
+everything up front (all from Hugging Face, `TheBloke/*-GGUF` repos):
 
 ```bash
 python -c "from huggingface_hub import hf_hub_download as d; [d(r, f, local_dir='models') for r, f in [('TheBloke/deepseek-coder-6.7B-instruct-GGUF','deepseek-coder-6.7b-instruct.Q4_K_M.gguf'),('TheBloke/Mistral-7B-Instruct-v0.2-GGUF','mistral-7b-instruct-v0.2.Q4_K_M.gguf'),('TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF','tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf')]]"
 ```
+
+Mistral is only used with `AXIOM_MODELS=both`; TinyLlama only by `run_models.py` and the notebooks.
+
+Shortcut for steps 2–4: `python deploy/fetch_assets.py` downloads the Spider
+databases and DeepSeek, then builds the schema artifacts.
 
 ### 4. Schema artifacts
 
@@ -420,8 +463,8 @@ All models run **fully locally via llama.cpp**.
 | Purpose | Model | Size |
 |--------|------|------|
 | Primary SQL generator | DeepSeek-Coder-Instruct | 6.7B |
-| Secondary candidate generator | Mistral-Instruct v0.2 | 7B |
-| Semantic critic | TinyLlama Chat | 1.1B |
+| Secondary candidate generator + LLM critic (`AXIOM_MODELS=both`) | Mistral-Instruct v0.2 | 7B |
+| Notebook experiments / `run_models.py` | TinyLlama Chat | 1.1B |
 | Embeddings | all-MiniLM-L6-v2 | 384d |
 
 Models are loaded using:
