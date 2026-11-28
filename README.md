@@ -546,15 +546,14 @@ It is a systems engineering project.
   <img src="[YOUR_PHOTO_LINK_HERE](https://media.licdn.com/dms/image/v2/D5603AQFL-OKVBA5UDw/profile-displayphoto-scale_400_400/B56Zvr88rqHcAg-/0/1769190182517?e=1770854400&v=beta&t=JWA8ef7vYawISh_veR05D_GDSfyoUbT2CX1S1VzNd_k)" width="150" style="border-radius:50%" />
 </p>
 
-### **Dhadi Sai Praneeth Reddy**
+### **B Sahasra Reddy**
 **Undergraduate Student**  
-**Co-Founder — Atlas AI Labs** (student-led AI research startup / hub)  
-**Vasavi College of Engineering, Hyderabad**
+**Vardhaman College of Engineering, Hyderabad**
 
 ---
 
 ### 📬 Contact
-- 📧 Email: `spreddydhadi@gmail.com`  
+- 📧 Email: `baggarisahasra07@gamil.com`  
 - 📍 Location: Hyderabad, India  
 
 ---
