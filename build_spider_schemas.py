@@ -1,4 +1,4 @@
-"""
+r"""
 Build schema artifacts (Schemas/spider/<db_id>.pkl) for every Spider database
 in Data/Spider/database/. The web app and the reflex notebooks need these.
 
