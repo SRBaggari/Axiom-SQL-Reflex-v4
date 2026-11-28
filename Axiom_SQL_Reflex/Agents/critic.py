@@ -8,6 +8,7 @@ even under partial or failed execution.
 from __future__ import annotations
 
 import json
+import re
 from typing import TypedDict
 import pandas as pd
 
@@ -94,7 +95,7 @@ Return ONLY JSON:
 {{
   "verdict": "correct" | "incorrect",
   "confidence": number between 0 and 1,
-  "reason": "short explanation"
+  "reason": "one short sentence"
 }}
 
 Question:
@@ -107,19 +108,45 @@ Result Preview:
 {result_summary}
 """
 
-    out = llm(prompt, max_tokens=256)
-    text = out["choices"][0]["text"].strip()
+    # JSON mode constrains generation to this schema, so the reply always
+    # parses; verdict and confidence come first so a truncated reason still
+    # leaves a usable verdict.
+    response_format = {
+        "type": "json_object",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "verdict": {"type": "string", "enum": ["correct", "incorrect"]},
+                "confidence": {"type": "number"},
+                "reason": {"type": "string"},
+            },
+            "required": ["verdict", "confidence", "reason"],
+        },
+    }
+    out = llm.create_chat_completion(
+        messages=[{"role": "user", "content": prompt.strip()}],
+        response_format=response_format,
+        max_tokens=128,
+        temperature=0.0,
+    )
+    text = (out["choices"][0]["message"]["content"] or "").strip()
 
     try:
         start = text.find("{")
         end = text.rfind("}") + 1
         verdict = json.loads(text[start:end])
     except Exception:
-        return {
-            "ok": False,
-            "confidence": 0.0,
-            "reason": "Invalid JSON from critic",
-        }
+        # Reason cut off by max_tokens: salvage the fields that came first.
+        v = re.search(r'"verdict"\s*:\s*"(correct|incorrect)"', text)
+        c = re.search(r'"confidence"\s*:\s*([0-9.]+)', text)
+        if not (v and c):
+            return {
+                "ok": False,
+                "confidence": 0.0,
+                "reason": "Invalid JSON from critic",
+            }
+        verdict = {"verdict": v.group(1), "confidence": c.group(1),
+                   "reason": text[text.find('"reason"'):].strip()}
 
     confidence = float(verdict.get("confidence", 0.0))
     ok = verdict.get("verdict") == "correct" and confidence >= min_confidence
