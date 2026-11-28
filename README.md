@@ -322,6 +322,8 @@ By default only DeepSeek is loaded and answers are checked by rules (the SQL ran
 
 Each table in the schema panel has an **Open** button that shows its rows.
 
+To put the app online for free, see [DEPLOY.md](DEPLOY.md) (Hugging Face Spaces, free CPU tier).
+
 ---
 
 ## Limitations (Honest)
