@@ -6,6 +6,8 @@ Loads the local models once, then answers questions against any
 Spider database through the full reflex pipeline.
 """
 
+import base64
+import hmac
 import json
 import os
 import sqlite3
@@ -18,8 +20,8 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, Response
 from llama_cpp import Llama
 from pydantic import BaseModel
 
@@ -31,10 +33,24 @@ DB_ROOT = ROOT / "Data" / "Spider" / "database"
 schema_registry.SCHEMA_ROOT = ROOT / "Schemas"
 
 
+MODEL_REPOS = {
+    "deepseek-coder-6.7b-instruct.Q4_K_M.gguf": "TheBloke/deepseek-coder-6.7B-instruct-GGUF",
+    "mistral-7b-instruct-v0.2.Q4_K_M.gguf": "TheBloke/Mistral-7B-Instruct-v0.2-GGUF",
+}
+# llama.cpp is fastest with one thread per physical core; servers often
+# report vCPUs, so AXIOM_THREADS can override.
+THREADS = int(os.getenv("AXIOM_THREADS", str(min(8, os.cpu_count() or 4))))
+
+
 def load(name: str, n_ctx: int = 2048) -> Llama:
-    print(f"Loading {name} ...", flush=True)
-    return Llama(model_path=str(MODELS_DIR / name), n_ctx=n_ctx,
-                 n_threads=8, n_batch=256, verbose=False)
+    path = MODELS_DIR / name
+    if not path.exists() and name in MODEL_REPOS:
+        print(f"Downloading {name} ...", flush=True)
+        from huggingface_hub import hf_hub_download
+        hf_hub_download(MODEL_REPOS[name], name, local_dir=str(MODELS_DIR))
+    print(f"Loading {name} ({THREADS} threads) ...", flush=True)
+    return Llama(model_path=str(path), n_ctx=n_ctx,
+                 n_threads=THREADS, n_batch=256, verbose=False)
 
 
 LLM_LARGE = load("deepseek-coder-6.7b-instruct.Q4_K_M.gguf")
@@ -77,6 +93,28 @@ EXAMPLES = load_example_questions()
 
 app = FastAPI(title="Axiom SQL-Reflex v4")
 
+# Optional shared password for a public deployment (HTTP Basic auth, any
+# user name). Unset means no login, which is fine on your own machine.
+PASSWORD = os.getenv("AXIOM_PASSWORD", "")
+MAX_QUESTION_CHARS = 500
+
+
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    if PASSWORD:
+        ok = False
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("basic "):
+            try:
+                given = base64.b64decode(auth[6:]).decode().split(":", 1)[-1]
+                ok = hmac.compare_digest(given, PASSWORD)
+            except Exception:
+                ok = False
+        if not ok:
+            return Response("Password required", status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="Axiom"'})
+    return await call_next(request)
+
 
 class QueryRequest(BaseModel):
     question: str
@@ -85,6 +123,8 @@ class QueryRequest(BaseModel):
 
 def preview_rows(db_path: Path, sql: str, limit: int = 50):
     """Re-run the accepted SQL read-only so the UI can show actual rows."""
+    if not sql.lstrip().lower().startswith(("select", "with")):
+        raise ValueError("Only SELECT queries are shown")
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         cur = con.execute(sql)
@@ -152,6 +192,10 @@ def examples(db_id: str):
 def query(req: QueryRequest):
     if req.db_id not in DATABASES:
         raise HTTPException(404, "Unknown database")
+    if not req.question.strip():
+        raise HTTPException(400, "Question is empty")
+    if len(req.question) > MAX_QUESTION_CHARS:
+        raise HTTPException(400, f"Question is longer than {MAX_QUESTION_CHARS} characters")
     db_path = DB_ROOT / req.db_id / f"{req.db_id}.sqlite"
     key = (req.db_id, " ".join(req.question.lower().split()))
     if key in ANSWERS:
@@ -160,7 +204,10 @@ def query(req: QueryRequest):
     s = schema_registry.load_schema_for_db(req.db_id, "spider")
 
     start = time.time()
-    with RUN_LOCK:
+    # One question at a time; others wait their turn, up to 10 minutes.
+    if not RUN_LOCK.acquire(timeout=600):
+        raise HTTPException(503, "Busy with other questions, try again shortly")
+    try:
         result = reflex_orchestrator(
             question=req.question,
             schema_text=s["schema_text"],
@@ -176,7 +223,10 @@ def query(req: QueryRequest):
             llm_medium=LLM_MEDIUM,
             critic_llm_param=LLM_CRITIC,
             max_retries=3,
+            allow_writes=False,  # the web app never runs INSERT/UPDATE/...
         )
+    finally:
+        RUN_LOCK.release()
     result["seconds"] = round(time.time() - start, 1)
 
     # Show rows for the accepted SQL, or for the best unverified attempt.
@@ -267,6 +317,8 @@ $('go').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
 
 
 if __name__ == "__main__":
-    port = int(os.getenv("AXIOM_PORT", "8765"))
-    print(f"{len(DATABASES)} databases ready -> http://127.0.0.1:{port}", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=port)
+    # Hosts such as Hugging Face Spaces set PORT and need 0.0.0.0.
+    port = int(os.getenv("PORT", os.getenv("AXIOM_PORT", "8765")))
+    host = os.getenv("AXIOM_HOST", "127.0.0.1")
+    print(f"{len(DATABASES)} databases ready -> http://{host}:{port}", flush=True)
+    uvicorn.run(app, host=host, port=port)
