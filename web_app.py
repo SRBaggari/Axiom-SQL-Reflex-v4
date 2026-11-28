@@ -6,6 +6,7 @@ Loads the local models once, then answers questions against any
 Spider database through the full reflex pipeline.
 """
 
+import json
 import os
 import sqlite3
 import sys
@@ -48,6 +49,22 @@ DATABASES = sorted(
     if (DB_ROOT / p.stem / f"{p.stem}.sqlite").exists()
 )
 
+def load_example_questions(limit: int = 8):
+    """Spider's own questions per database, used as hints in the question box."""
+    examples = {}
+    for name in ("dev.json", "train_spider.json"):
+        path = ROOT / "Data" / "Spider" / name
+        if not path.exists():
+            continue
+        for item in json.loads(path.read_text(encoding="utf-8")):
+            qs = examples.setdefault(item["db_id"], [])
+            if len(qs) < limit and item["question"] not in qs:
+                qs.append(item["question"])
+    return examples
+
+
+EXAMPLES = load_example_questions()
+
 app = FastAPI(title="Axiom SQL-Reflex v4")
 
 
@@ -88,6 +105,16 @@ def schema(db_id: str):
     if db_id not in DATABASES:
         raise HTTPException(404, "Unknown database")
     return table_list(DB_ROOT / db_id / f"{db_id}.sqlite")
+
+
+@app.get("/api/examples/{db_id}")
+def examples(db_id: str):
+    if db_id not in DATABASES:
+        raise HTTPException(404, "Unknown database")
+    if db_id in EXAMPLES:
+        return EXAMPLES[db_id]
+    tables = list(table_list(DB_ROOT / db_id / f"{db_id}.sqlite"))
+    return [f"How many records are in the {t} table?" for t in tables[:3]]
 
 
 @app.post("/api/query")
@@ -158,7 +185,7 @@ th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white
 <div class="card"><div class="row">
 <div><label for="db">Database</label><select id="db"></select>
 <div class="tables" id="tables" style="margin-top:10px"></div></div>
-<div><label for="q">Question</label><textarea id="q" placeholder="How many singers are there?"></textarea>
+<div><label for="q">Question</label><textarea id="q" placeholder=""></textarea>
 <button id="go">Generate SQL</button> <span class="meta" id="timer"></span></div>
 </div></div>
 <div class="card" id="out" hidden></div>
@@ -166,7 +193,9 @@ th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function loadSchema(){const s=await (await fetch('/api/schema/'+$('db').value)).json();
- $('tables').innerHTML=Object.entries(s).map(([t,c])=>'<div><b>'+esc(t)+'</b>('+c.map(esc).join(', ')+')</div>').join('');}
+ $('tables').innerHTML=Object.entries(s).map(([t,c])=>'<div><b>'+esc(t)+'</b>('+c.map(esc).join(', ')+')</div>').join('');
+ const ex=await (await fetch('/api/examples/'+$('db').value)).json();
+ $('q').placeholder=ex.length?'e.g. '+ex[Math.floor(Math.random()*ex.length)]:'Ask a question about this database';}
 (async()=>{const dbs=await (await fetch('/api/databases')).json();
  $('db').innerHTML=dbs.map(d=>'<option'+(d==='concert_singer'?' selected':'')+'>'+esc(d)+'</option>').join('');
  $('db').onchange=loadSchema;loadSchema();})();
