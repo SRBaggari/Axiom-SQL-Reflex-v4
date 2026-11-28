@@ -1,7 +1,8 @@
-# Axiom SQL-Reflex web app for a Hugging Face Docker Space (free CPU tier:
-# 2 vCPU, 16 GB RAM). The Space holds only this file and README.md; the
-# code is cloned from GitHub at build time. To pick up new commits, use
-# Settings -> Factory rebuild in the Space.
+# Axiom SQL-Reflex web app as a Docker image. Works on any Docker host
+# with ~8 GB RAM (see DEPLOY.md: Oracle Cloud free tier) and as a Hugging
+# Face Docker Space (PRO plan): the Space holds only this file and
+# README.md. The code is cloned from GitHub at build time, so rebuild
+# without cache (Space: Settings -> Factory rebuild) to pick up new commits.
 
 FROM python:3.12-slim
 
@@ -32,8 +33,9 @@ RUN pip install --no-cache-dir torch==2.15.0 \
 ARG SPIDER_ZIP=""
 RUN SPIDER_ZIP="$SPIDER_ZIP" python deploy/fetch_assets.py
 
-# The container may report the host's CPU count; the free tier has 2 vCPUs
-# and more llama.cpp threads than cores makes generation much slower.
+# The container may report the host's CPU count; set AXIOM_THREADS to the
+# cores you actually get (2 on a basic Space, 4 on Oracle's free A1 shape).
+# More llama.cpp threads than cores makes generation much slower.
 ENV AXIOM_HOST=0.0.0.0 \
     PORT=7860 \
     AXIOM_THREADS=2 \
