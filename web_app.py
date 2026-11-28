@@ -38,11 +38,21 @@ def load(name: str, n_ctx: int = 2048) -> Llama:
 
 
 LLM_LARGE = load("deepseek-coder-6.7b-instruct.Q4_K_M.gguf")
-LLM_MEDIUM = load("mistral-7b-instruct-v0.2.Q4_K_M.gguf")
-# TinyLlama (the README's critic) cannot emit the JSON verdict the critic
-# parses, so every answer was rejected; Mistral does it reliably.
-LLM_CRITIC = LLM_MEDIUM
+# AXIOM_MODELS=both loads Mistral as well, for a second set of candidates and
+# as the critic. The default runs DeepSeek alone: two 7B models need ~9 GB,
+# which on a 16 GB machine pushes them into swap and makes every token slow.
+if os.getenv("AXIOM_MODELS", "deepseek").lower() == "both":
+    LLM_MEDIUM = load("mistral-7b-instruct-v0.2.Q4_K_M.gguf")
+    # TinyLlama (the README's critic) cannot emit the JSON verdict the
+    # critic parses, so every answer was rejected; Mistral does it reliably.
+    LLM_CRITIC = LLM_MEDIUM
+else:
+    LLM_MEDIUM = LLM_LARGE  # sampled alternatives come from DeepSeek too
+    # DeepSeek-Coder as critic rejected correct SQL with made-up reasons,
+    # so fast mode checks the executed result with rules instead.
+    LLM_CRITIC = None
 RUN_LOCK = Lock()  # llama.cpp models are not safe to share across threads
+ANSWERS = {}  # (db_id, normalized question) -> accepted result
 
 DATABASES = sorted(
     p.stem for p in (ROOT / "Schemas" / "spider").glob("*.pkl")
@@ -122,6 +132,10 @@ def query(req: QueryRequest):
     if req.db_id not in DATABASES:
         raise HTTPException(404, "Unknown database")
     db_path = DB_ROOT / req.db_id / f"{req.db_id}.sqlite"
+    key = (req.db_id, " ".join(req.question.lower().split()))
+    if key in ANSWERS:
+        return {**ANSWERS[key], "seconds": 0.0, "cached": True}
+
     s = schema_registry.load_schema_for_db(req.db_id, "spider")
 
     start = time.time()
@@ -144,11 +158,15 @@ def query(req: QueryRequest):
         )
     result["seconds"] = round(time.time() - start, 1)
 
-    if result.get("status") == "success" and result.get("sql"):
+    # Show rows for the accepted SQL, or for the best unverified attempt.
+    shown = result.get("sql") if result.get("status") == "success" else result.get("best_sql")
+    if shown:
         try:
-            result["columns"], result["data"] = preview_rows(db_path, result["sql"])
+            result["columns"], result["data"] = preview_rows(db_path, shown)
         except Exception as e:
             result["preview_error"] = str(e)
+    if result.get("status") == "success":
+        ANSWERS[key] = result
     return result
 
 
@@ -204,10 +222,12 @@ $('go').onclick=async()=>{const q=$('q').value.trim();if(!q)return;
  const out=$('out');out.hidden=false;out.innerHTML='<span class="meta">Running the agent pipeline…</span>';
  try{const r=await fetch('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,db_id:$('db').value})});
   const d=await r.json();let h;
-  if(d.status==='success'){h='<div class="status ok">Answer found</div><div class="meta">confidence '+d.confidence+' · '+d.iterations+' iteration(s) · '+d.seconds+'s</div><pre>'+esc(d.sql)+'</pre>';
-   if(d.columns&&d.columns.length)h+='<div class="scroll"><table><tr>'+d.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>'+d.data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</table></div>';
-   if(d.preview_error)h+='<div class="meta bad">Could not show rows: '+esc(d.preview_error)+'</div>';}
-  else h='<div class="status bad">No answer</div><div class="meta">'+esc(d.reason||d.detail||'unknown error')+(d.seconds?' · '+d.seconds+'s':'')+'</div>';
+  const rows=()=>{let t='';
+   if(d.columns&&d.columns.length)t+='<label style="margin-top:12px">Result · '+d.data.length+' row(s)</label><div class="scroll"><table><tr>'+d.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>'+d.data.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</table></div>';
+   if(d.preview_error)t+='<div class="meta bad">Could not run this SQL: '+esc(d.preview_error)+'</div>';return t;};
+  if(d.status==='success'){h='<div class="status ok">Answer found</div><div class="meta">confidence '+d.confidence+' · '+d.iterations+' iteration(s) · '+(d.cached?'cached':d.seconds+'s')+(d.check?'<br>'+esc(d.check):'')+'</div><label style="margin-top:12px">SQL</label><pre>'+esc(d.sql)+'</pre>'+rows();}
+  else{h='<div class="status bad">No verified answer</div><div class="meta">'+esc(d.reason||d.detail||'unknown error')+(d.seconds?' · '+d.seconds+'s':'')+'</div>';
+   if(d.best_sql)h+='<label style="margin-top:12px">Best attempt (not verified) · '+esc(d.best_reason||'')+'</label><pre>'+esc(d.best_sql)+'</pre>'+rows();}
   out.innerHTML=h;}catch(e){out.innerHTML='<div class="status bad">Request failed</div><div class="meta">'+esc(e)+'</div>';}
  clearInterval(tick);$('timer').textContent='';$('go').disabled=false;};
 </script></main></body></html>"""
