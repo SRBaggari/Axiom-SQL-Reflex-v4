@@ -6,7 +6,7 @@ from llama_cpp import Llama
 sys.stdout = sys.__stdout__
 sys.stderr = sys.__stderr__
 
-MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
 
 def load_llms():
     llm_large = Llama(
