@@ -117,6 +117,27 @@ def schema(db_id: str):
     return table_list(DB_ROOT / db_id / f"{db_id}.sqlite")
 
 
+@app.get("/api/table/{db_id}/{table}")
+def table_rows(db_id: str, table: str, limit: int = 200):
+    """First rows of one table, read-only, for the Open buttons."""
+    if db_id not in DATABASES:
+        raise HTTPException(404, "Unknown database")
+    db_path = DB_ROOT / db_id / f"{db_id}.sqlite"
+    if table not in table_list(db_path):  # only real table names reach SQL
+        raise HTTPException(404, "Unknown table")
+    limit = max(1, min(limit, 1000))
+    quoted = '"' + table.replace('"', '""') + '"'
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        total = con.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
+        cur = con.execute(f"SELECT * FROM {quoted} LIMIT ?", (limit,))
+        cols = [d[0] for d in cur.description or []]
+        rows = [["" if v is None else str(v) for v in r] for r in cur.fetchall()]
+    finally:
+        con.close()
+    return {"table": table, "columns": cols, "data": rows, "total": total}
+
+
 @app.get("/api/examples/{db_id}")
 def examples(db_id: str):
     if db_id not in DATABASES:
@@ -192,6 +213,8 @@ textarea{min-height:80px;resize:vertical}.row{display:grid;grid-template-columns
 @media (max-width:640px){.row{grid-template-columns:1fr}}
 button{margin-top:12px;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;cursor:pointer}
 button:disabled{opacity:.5;cursor:wait}
+button.open{margin:0 6px 2px 0;padding:1px 8px;font-size:12px;border-radius:6px}
+.tables div{margin-bottom:4px}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap;margin:8px 0 0}
 .tables{font-size:13px;color:var(--muted);max-height:180px;overflow:auto}.tables b{color:var(--fg)}
 .status{font-weight:600}.ok{color:var(--ok)}.bad{color:var(--bad)}.meta{color:var(--muted);font-size:13px}
@@ -206,14 +229,24 @@ th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;white
 <div><label for="q">Question</label><textarea id="q" placeholder=""></textarea>
 <button id="go">Generate SQL</button> <span class="meta" id="timer"></span></div>
 </div></div>
+<div class="card" id="tview" hidden></div>
 <div class="card" id="out" hidden></div>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function loadSchema(){const s=await (await fetch('/api/schema/'+$('db').value)).json();
- $('tables').innerHTML=Object.entries(s).map(([t,c])=>'<div><b>'+esc(t)+'</b>('+c.map(esc).join(', ')+')</div>').join('');
+ $('tables').innerHTML=Object.entries(s).map(([t,c])=>'<div><button class="open" data-t="'+esc(t)+'">Open</button><b>'+esc(t)+'</b>('+c.map(esc).join(', ')+')</div>').join('');
+ $('tables').querySelectorAll('button.open').forEach(b=>b.onclick=()=>openTable(b.dataset.t));
+ $('tview').hidden=true;
  const ex=await (await fetch('/api/examples/'+$('db').value)).json();
  $('q').placeholder=ex.length?'e.g. '+ex[Math.floor(Math.random()*ex.length)]:'Ask a question about this database';}
+async function openTable(t){const v=$('tview');v.hidden=false;v.innerHTML='<span class="meta">Loading '+esc(t)+'…</span>';
+ try{const r=await fetch('/api/table/'+encodeURIComponent($('db').value)+'/'+encodeURIComponent(t));const d=await r.json();
+  if(!r.ok)throw d.detail||r.status;
+  v.innerHTML='<div class="status">'+esc(d.table)+' <button class="open" id="tclose">Close</button></div><div class="meta">'+d.total+' row(s)'+(d.total>d.data.length?', showing the first '+d.data.length:'')+'</div>'
+   +'<div class="scroll"><table><tr>'+d.columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>'+d.data.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</table></div>';
+  $('tclose').onclick=()=>v.hidden=true;v.scrollIntoView({behavior:'smooth',block:'nearest'});}
+ catch(e){v.innerHTML='<div class="status bad">Could not open '+esc(t)+'</div><div class="meta">'+esc(e)+'</div>';}}
 (async()=>{const dbs=await (await fetch('/api/databases')).json();
  $('db').innerHTML=dbs.map(d=>'<option'+(d==='concert_singer'?' selected':'')+'>'+esc(d)+'</option>').join('');
  $('db').onchange=loadSchema;loadSchema();})();
