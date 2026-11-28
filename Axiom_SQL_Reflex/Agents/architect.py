@@ -71,7 +71,8 @@ def generate_sql(llm, schema: str, question: str,
         messages=[{"role": "user", "content": prompt}],
         max_tokens=200,
         temperature=temperature,
-        stop=[";", "\n```"]
+        # Sampled replies sometimes run on into code or a new prompt.
+        stop=[";", "\n```", "'''", '"""', "[INST]", "</s>"]
     )
 
     text = (out["choices"][0]["message"]["content"] or "").strip()
