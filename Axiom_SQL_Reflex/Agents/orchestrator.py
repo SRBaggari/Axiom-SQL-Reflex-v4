@@ -45,7 +45,8 @@ def reflex_orchestrator(
     critic_llm_param,
 
     max_retries: int = 5,
-    min_confidence: float = 0.6
+    min_confidence: float = 0.6,
+    allow_writes: bool = True
 ) -> Dict[str, Any]:
     """
     Enterprise-grade reflex loop.
@@ -150,6 +151,13 @@ def reflex_orchestrator(
 
             if fp in judged:
                 _log(f"  already rejected: {judged[fp]}")
+                t_gen = time.time()
+                continue
+
+            if intent.upper() == "WRITE" and not allow_writes:
+                judged[fp] = "Write queries are disabled here"
+                last_error = (sql, judged[fp])
+                _log(f"  {judged[fp]}")
                 t_gen = time.time()
                 continue
 
