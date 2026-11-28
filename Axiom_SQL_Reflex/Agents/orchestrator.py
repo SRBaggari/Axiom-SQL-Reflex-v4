@@ -14,11 +14,16 @@ Responsibilities:
 from typing import Dict, Any, List
 from pathlib import Path
 import hashlib
+import time
 
 from agents.cartographer import graphrag_cartographer
-from agents.architect import architect_ensemble
+from agents.architect import iter_candidates
 from agents.verifier import execution_verifier
 from agents.critic import semantic_verifier
+
+
+def _log(msg: str) -> None:
+    print(f"[reflex] {msg}", flush=True)
 
 
 def reflex_orchestrator(
@@ -46,14 +51,29 @@ def reflex_orchestrator(
     Enterprise-grade reflex loop.
     Never aborts early.
     Never lies.
+
+    Candidates are generated one at a time and the loop returns at the
+    first one that executes and passes the critic. SQL already judged in
+    an earlier round is not executed or critiqued again.
     """
 
     sql_fingerprints: List[str] = []
+    judged: Dict[str, str] = {}   # fingerprint -> why it was rejected
+    best = None                   # executed but unverified, best confidence
+    last_error = None             # (sql, reason) of the latest failure
 
     def fingerprint(sql: str) -> str:
         return hashlib.sha256(
             sql.lower().strip().encode()
         ).hexdigest()
+
+    def failed(reason: str) -> Dict[str, Any]:
+        out = {"status": "failed", "reason": reason, "iterations": retries}
+        if best is not None:
+            out.update(best_sql=best["sql"], best_reason=best["reason"])
+        elif last_error is not None:
+            out.update(best_sql=last_error[0], best_reason=last_error[1])
+        return out
 
     retries = 0
     schema_context = None
@@ -81,38 +101,40 @@ def reflex_orchestrator(
         # =====================================================
         focused_tables = schema_context["expanded_tables"]
 
-        # Include each table's columns so the architect can't guess names
-        table_lines = {
-            t: next(
-                (s for s in schema_texts if s.startswith(f"table {t} with columns")),
-                f"table {t}"
-            )
-            for t in focused_tables
-        }
+        # Include each table's columns so the architect can't guess names.
+        # Notebook-built artifacts say "table X with columns a, b";
+        # schema_builder.py writes "X table with columns: a, b".
+        def table_line(t: str) -> str:
+            for s in schema_texts:
+                if s.startswith(f"table {t} with columns"):
+                    return s
+                if s.startswith(f"{t} table with columns:"):
+                    return f"table {t} with columns " + s.split(":", 1)[1].strip()
+            return f"table {t}"
+
+        table_lines = {t: table_line(t) for t in focused_tables}
         focused_schema_text = "\n".join(
             f"- {line}" for line in table_lines.values()
         )
 
-        candidates = architect_ensemble(
+        candidates = iter_candidates(
             question=question,
             schema=focused_schema_text,
             llm_large=llm_large,
             llm_medium=llm_medium
         )
 
-        if not candidates:
-            return {
-                "status": "failed",
-                "reason": "No SQL generated",
-                "iterations": retries
-            }
-
         # =====================================================
-        # 3️⃣ TRY EACH CANDIDATE
+        # 3️⃣ TRY EACH CANDIDATE AS SOON AS IT IS GENERATED
         # =====================================================
+        generated = 0
+        t_gen = time.time()
         for cand in candidates:
+            generated += 1
             sql = cand["sql"]
             intent = cand["intent"]
+            _log(f"round {retries} candidate {generated} "
+                 f"({time.time() - t_gen:.1f}s): {sql}")
 
             fp = fingerprint(sql)
             sql_fingerprints.append(fp)
@@ -124,11 +146,12 @@ def reflex_orchestrator(
                 sql_fingerprints[-2] ==
                 sql_fingerprints[-3]
             ):
-                return {
-                    "status": "failed",
-                    "reason": "Convergence detected",
-                    "iterations": retries
-                }
+                return failed("Convergence detected")
+
+            if fp in judged:
+                _log(f"  already rejected: {judged[fp]}")
+                t_gen = time.time()
+                continue
 
             # =================================================
             # 4️⃣ EXECUTION VERIFIER (SOFT)
@@ -146,11 +169,16 @@ def reflex_orchestrator(
             else:
                 executed = exec_v.get("result_df") is not None
             if not executed:
+                judged[fp] = exec_v.get("reason") or "did not execute"
+                last_error = (sql, judged[fp])
+                _log(f"  {judged[fp]}")
+                t_gen = time.time()
                 continue
 
             # =================================================
-            # 5️⃣ SEMANTIC CRITIC — ALWAYS RUN
+            # 5️⃣ SEMANTIC CRITIC
             # =================================================
+            t_crit = time.time()
             sem_v = semantic_verifier(
                 question=question,
                 sql=sql,
@@ -158,6 +186,8 @@ def reflex_orchestrator(
                 llm=critic_llm_param,
                 min_confidence=min_confidence
             )
+            _log(f"  critic ({time.time() - t_crit:.1f}s): ok={sem_v['ok']} "
+                 f"confidence={sem_v['confidence']} {sem_v['reason']}")
 
             # =================================================
             # 6️⃣ ACCEPTANCE LOGIC
@@ -172,8 +202,15 @@ def reflex_orchestrator(
                     "iterations": retries
                 }
 
-            # ❌ Not good enough → try next SQL
-            continue
+            # ❌ Not good enough → remember why, try next SQL
+            judged[fp] = sem_v["reason"] or "rejected by critic"
+            if best is None or sem_v["confidence"] >= best["confidence"]:
+                best = {"sql": sql, "confidence": sem_v["confidence"],
+                        "reason": judged[fp]}
+            t_gen = time.time()
+
+        if generated == 0:
+            return failed("No SQL generated")
 
         # =====================================================
         # 7️⃣ RESET CONTEXT & RETRY
@@ -183,8 +220,4 @@ def reflex_orchestrator(
     # =========================================================
     # ❌ RETRY BUDGET EXHAUSTED
     # =========================================================
-    return {
-        "status": "failed",
-        "reason": "Retry budget exhausted",
-        "iterations": retries
-    }
+    return failed("Retry budget exhausted")
