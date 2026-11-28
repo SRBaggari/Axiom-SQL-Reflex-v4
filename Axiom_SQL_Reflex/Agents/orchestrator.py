@@ -139,6 +139,15 @@ def reflex_orchestrator(
                 db_path=db_path
             )
 
+            # SQL that does not run is never an answer, whatever the
+            # critic thinks of its logic, so skip straight to the next one.
+            if intent.upper() == "WRITE":
+                executed = exec_v.get("reason") == "WRITE dry-run successful"
+            else:
+                executed = exec_v.get("result_df") is not None
+            if not executed:
+                continue
+
             # =================================================
             # 5️⃣ SEMANTIC CRITIC — ALWAYS RUN
             # =================================================
