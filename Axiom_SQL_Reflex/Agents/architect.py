@@ -23,51 +23,59 @@ class ArchitectCandidate(TypedDict):
 # Prompt
 # -----------------------------
 
-SQL_PROMPT = """
-You are an expert SQL engineer.
+SQL_PROMPT = """You are an expert SQL engineer.
 
 STRICT RULES:
 - Use ONLY the provided schema
 - Do NOT invent tables or columns
-- Output ONLY ONE SQL query
-- No explanations, no markdown
+- Output ONLY ONE SQLite query
+- No explanations
 - Must start with SELECT
 
 Schema:
 {schema}
 
 Question:
-{question}
-
-SQL:
-SELECT
-"""
+{question}"""
 
 
 # -----------------------------
 # Core Helpers
 # -----------------------------
 
-def generate_sql(llm, schema: str, question: str) -> str | None:
+def extract_sql(text: str) -> str | None:
+    """Pull the first SELECT statement out of a chat reply (fenced or not)."""
+    fenced = re.search(r"```(?:sql)?\s*(.*?)(?:```|$)", text, re.S | re.I)
+    if fenced:
+        text = fenced.group(1)
+    m = re.search(r"\bselect\b.*", text, re.S | re.I)
+    if not m:
+        return None
+    sql = m.group(0).split(";")[0]
+    sql = re.sub(r"--[^\n]*", " ", sql)           # drop SQL comments
+    sql = re.sub(r"\s+", " ", sql).strip()
+    if len(sql.split()) < 2:                      # a bare "SELECT"
+        return None
+    return sql + ";"
+
+
+def generate_sql(llm, schema: str, question: str,
+                 temperature: float = 0.8) -> str | None:
+    """
+    Ask through the chat API so each model gets its own prompt template
+    (a raw completion prompt made DeepSeek reply with placeholder comments).
+    """
     prompt = SQL_PROMPT.format(schema=schema, question=question)
 
-    out = llm(
-        prompt,
-        max_tokens=256,
-        stop=[";", "\n\n"]
+    out = llm.create_chat_completion(
+        messages=[{"role": "user", "content": prompt}],
+        max_tokens=200,
+        temperature=temperature,
+        stop=[";", "\n```"]
     )
 
-    text = out["choices"][0]["text"].strip()
-    if not text:
-        return None
-
-    sql = "SELECT " + text
-    sql = re.sub(r"\s+", " ", sql).strip()
-
-    if not sql.lower().startswith("select"):
-        return None
-
-    return sql + ";"
+    text = (out["choices"][0]["message"]["content"] or "").strip()
+    return extract_sql(text) if text else None
 
 
 def classify_intent(sql: str) -> str:
@@ -100,52 +108,54 @@ def validate_sql(sql: str, schema: str) -> bool:
 # MAIN AGENT
 # -----------------------------
 
-def architect_ensemble(
+def iter_candidates(
     question: str,
     schema: str,
     llm_large,
     llm_medium,
     max_candidates: int = 5
 ):
-    raw_sqls = []
+    """
+    Yield candidates one at a time so the caller can stop at the first one
+    that works instead of waiting for every model to finish.
 
+    The large model goes first and greedily (its single most likely SQL);
+    the medium model then samples alternatives.
+    """
+    plan = []
     if llm_large is not None:
-        sql = generate_sql(llm_large, schema, question)
-        if sql:
-            raw_sqls.append(sql)
-
+        plan.append((llm_large, 0.0))
     if llm_medium is not None:
-        for _ in range(2):
-            sql = generate_sql(llm_medium, schema, question)
-            if sql:
-                raw_sqls.append(sql)
+        plan += [(llm_medium, 0.8)] * 2
 
+    seen = set()
+    for llm, temperature in plan:
+        if len(seen) >= max_candidates:
+            return
+        sql = generate_sql(llm, schema, question, temperature=temperature)
+        if not sql or sql in seen:
+            continue
+        seen.add(sql)
 
-
-    raw_sqls = list(dict.fromkeys(raw_sqls))[:max_candidates]
-
-    results: List[ArchitectCandidate] = []
-    # ---- Validate but DO NOT DROP ----
-    for sql in raw_sqls:
         candidate = {
             "sql": sql,
             "intent": classify_intent(sql),
             "expected_shape": infer_output_shape(sql),
         }
-
+        # ---- Validate but DO NOT DROP ----
         if not validate_sql(sql, schema):
             candidate["weak"] = True
+        yield candidate
 
-        results.append(candidate)
 
-    # ---- HARD FALLBACK (NON-NEGOTIABLE) ----
-    if not results and raw_sqls:
-        results.append({
-            "sql": raw_sqls[0],
-            "intent": classify_intent(raw_sqls[0]),
-            "expected_shape": infer_output_shape(raw_sqls[0]),
-            "weak": True
-        })
-
-    return results
+def architect_ensemble(
+    question: str,
+    schema: str,
+    llm_large,
+    llm_medium,
+    max_candidates: int = 5
+) -> List[ArchitectCandidate]:
+    return list(iter_candidates(
+        question, schema, llm_large, llm_medium, max_candidates
+    ))
 
