@@ -28,7 +28,7 @@ llm_medium = Llama(
 )
 
 llm_small = Llama(
-    model_path=str(MODELS_DIR / "Phi-3-mini-4k-instruct-q4.gguf"),
+    model_path=str(MODELS_DIR / "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"),
     n_ctx=1024,
     n_threads=8,
     n_batch=128,
