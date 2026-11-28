@@ -308,7 +308,7 @@ The project is modular under `/agents/`:
 
 Prerequisites:
 - Spider databases extracted to `Data/Spider/database/`
-- Schema artifacts built by `Notebooks/01b_build_all_schema_graphs.ipynb` (`Schemas/spider/*.pkl`)
+- Schema artifacts built by `python build_spider_schemas.py` (`Schemas/spider/*.pkl`)
 - `deepseek-coder-6.7b-instruct.Q4_K_M.gguf` and `mistral-7b-instruct-v0.2.Q4_K_M.gguf` in `models/`
 
 ```bash
@@ -355,7 +355,7 @@ This project is designed to run **fully locally** (no OpenAI / external APIs req
 
 ### System Requirements
 - OS: Windows / Linux  
-- Python: **3.10+ recommended**  
+- Python: **3.10–3.12** (3.13+ lacks wheels for several dependencies)  
 - RAM: **16 GB minimum** (32 GB recommended for smoother local inference)  
 - CPU: AVX2-capable preferred (for llama.cpp performance)  
 - GPU: Optional (CPU-only supported via llama.cpp)  
@@ -363,32 +363,48 @@ This project is designed to run **fully locally** (no OpenAI / external APIs req
 
 ---
 
-### Python Dependencies
-
-Create a virtual environment:
+### 1. Python environment
 
 ```bash
-python -m venv venv
-source venv/bin/activate   # Linux/Mac
-venv\Scripts\activate      # Windows
+python3.12 -m venv venv         # or: uv venv venv --python 3.12
+venv\Scripts\activate           # Windows
+source venv/bin/activate        # Linux/Mac
 
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+python -m ipykernel install --user --name axiom-sql-reflex --display-name "Python (Axiom SQL-Reflex)"
 ```
----
-### Install Core Packages
-pip install -r requirements.txt
 
-### If installing manually, core libraries used:
-pip install \
-  duckdb \
-  pandas \
-  numpy \
-  networkx \
-  faiss-cpu \
-  sentence-transformers \
-  transformers \
-  llama-cpp-python \
-  tqdm \
-  matplotlib
+The extra index gives a prebuilt CPU `llama-cpp-python` wheel, so no C++ compiler is needed.
+Select the **Python (Axiom SQL-Reflex)** kernel when running the notebooks.
+
+### 2. Spider databases
+
+Download `spider_data.zip` from https://yale-lily.github.io/spider and copy its
+`spider_data/database/` folder to `Data/Spider/database/`
+(so you have `Data/Spider/database/concert_singer/concert_singer.sqlite`).
+
+### 3. Models
+
+Put these GGUF files in `models/` (from Hugging Face, `TheBloke/*-GGUF` repos):
+
+```bash
+python -c "from huggingface_hub import hf_hub_download as d; [d(r, f, local_dir='models') for r, f in [('TheBloke/deepseek-coder-6.7B-instruct-GGUF','deepseek-coder-6.7b-instruct.Q4_K_M.gguf'),('TheBloke/Mistral-7B-Instruct-v0.2-GGUF','mistral-7b-instruct-v0.2.Q4_K_M.gguf'),('TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF','tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf')]]"
+```
+
+### 4. Schema artifacts
+
+```bash
+python build_spider_schemas.py      # writes Schemas/spider/<db_id>.pkl
+```
+
+The first run downloads DuckDB's sqlite extension and the MiniLM embedder.
+
+### 5. Run
+
+```bash
+python web_app.py                   # http://127.0.0.1:8765
+```
 
 ---
 ## 🤖 Models Used (Local Inference)
