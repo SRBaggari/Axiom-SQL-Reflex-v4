@@ -316,7 +316,11 @@ pip install fastapi uvicorn
 python web_app.py          # then open http://127.0.0.1:8765
 ```
 
-Set `AXIOM_PORT` to use a different port. Models load once at startup (about a minute); each question takes roughly a minute on CPU.
+Set `AXIOM_PORT` to use a different port. Models load once at startup (about a minute).
+
+By default only DeepSeek is loaded and answers are checked by rules (the SQL ran, returned non-NULL rows, and uses the aggregate the question asks for); questions take about 5-20 seconds and repeats come from a cache. Set `AXIOM_MODELS=both` to also load Mistral for extra candidates and an LLM critic; that needs about 9 GB of RAM for the models and is much slower on a 16 GB machine.
+
+Each table in the schema panel has an **Open** button that shows its rows.
 
 ---
 
