@@ -16,8 +16,9 @@ Built by **Axiom AI Studio (QwikZen)**
 - **Link:** https://ash-fusion-qualified-cathedral.trycloudflare.com
 - **Login:** any user name, password `RfXL7JRpan_i`
 
-Pick a database, type a question in plain English, and the app shows the SQL
-it wrote together with the result rows. Each table can be opened and browsed.
+Pick a database, type a question in plain English or click **🎤 Speak** and say
+it, and the app shows the answer, the SQL it wrote and the result rows. Each
+table can be opened and browsed.
 
 > The demo runs on the developer's own PC through a free Cloudflare Tunnel,
 > so it is only online while that PC is on, and the link changes whenever the
@@ -353,7 +354,12 @@ Settings (environment variables):
 
 By default only DeepSeek is loaded and answers are checked by rules (the SQL ran, returned non-NULL rows, and uses the aggregate the question asks for); questions take about 5-20 seconds and repeats come from a cache. Set `AXIOM_MODELS=both` to also load Mistral for extra candidates and an LLM critic; that needs about 9 GB of RAM for the models and is much slower on a 16 GB machine.
 
-The question box suggests an example question for the selected database,
+Questions can be typed or spoken: **🎤 Speak** records in the browser and the
+audio is transcribed locally with Whisper (`faster-whisper`, `base.en`; set
+`AXIOM_WHISPER` for another model), so it never leaves the machine. The
+browser only allows the microphone over https or on localhost.
+
+The question box suggests example questions for the selected database,
 each table in the schema panel has an **Open** button that shows its rows,
 and when no answer can be verified the app still shows its best SQL attempt,
 why it was rejected, and the rows it returns.
