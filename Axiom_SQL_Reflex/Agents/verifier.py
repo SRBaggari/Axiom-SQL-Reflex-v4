@@ -41,16 +41,30 @@ class ExecutionVerdict(TypedDict):
 # Connection Management
 # =============================
 
+def lock_down(con: duckdb.DuckDBPyConnection) -> None:
+    """
+    Stop SQL from touching anything but already-attached databases.
+    Model-written SQL could otherwise call read_text('/etc/passwd'),
+    COPY ... TO a file, ATTACH other files or INSTALL extensions.
+    lock_configuration keeps the SQL from switching this back on.
+    """
+    con.execute("SET enable_external_access = false;")
+    con.execute("SET lock_configuration = true;")
+
+
 def get_sandbox_connection(
-    spider_db_path: Optional[Path] = None
+    spider_db_path: Optional[Path] = None,
+    read_only: bool = True
 ) -> duckdb.DuckDBPyConnection:
     """
     Creates an in-memory DuckDB sandbox.
-    Optionally attaches a SQLite database.
+    Optionally attaches a SQLite database, read-only unless a WRITE
+    dry-run needs it writable (the dry-run rolls back).
     """
     con = duckdb.connect(database=":memory:")
 
     if spider_db_path is None:
+        lock_down(con)
         return con
 
     db_path = spider_db_path.resolve()
@@ -61,11 +75,13 @@ def get_sandbox_connection(
     con.execute("INSTALL sqlite;")
     con.execute("LOAD sqlite;")
 
+    mode = ", READ_ONLY" if read_only else ""
     con.execute(
-        f"ATTACH DATABASE '{db_path}' AS spider_db (TYPE sqlite);"
+        f"ATTACH DATABASE '{db_path}' AS spider_db (TYPE sqlite{mode});"
     )
 
     con.execute("SET schema 'spider_db';")
+    lock_down(con)
     return con
 
 # =============================
@@ -74,13 +90,17 @@ def get_sandbox_connection(
 
 def explain_cost(
     con: duckdb.DuckDBPyConnection,
-    sql: str
+    sql: str,
+    analyze: bool = True
 ) -> str:
+    # EXPLAIN ANALYZE executes the statement, so it is only safe for reads;
+    # on a write it would apply the change outside the dry-run transaction.
+    keyword = "EXPLAIN ANALYZE" if analyze else "EXPLAIN"
     try:
         rows = con.execute(
-            f"EXPLAIN ANALYZE {sql}"
+            f"{keyword} {sql}"
         ).fetchall()
-        return "\n".join(r[0] for r in rows)
+        return "\n".join(str(r[-1]) for r in rows)
     except Exception as e:
         raise RuntimeError(str(e)) from e
 
@@ -149,7 +169,9 @@ def execution_verifier(
     Never blocks READ autonomy early.
     """
 
-    con = get_sandbox_connection(db_path)
+    con = get_sandbox_connection(
+        db_path, read_only=intent.upper() != "WRITE"
+    )
 
     verdict: ExecutionVerdict = {
         "sql": sql,
@@ -165,7 +187,9 @@ def execution_verifier(
 
     # ---- COST INSPECTION (SOFT) ----
     try:
-        verdict["plan"] = explain_cost(con, sql)
+        verdict["plan"] = explain_cost(
+            con, sql, analyze=intent.upper() != "WRITE"
+        )
     except Exception as e:
         verdict["soft_failed"] = True
         verdict["reason"] = f"EXPLAIN failed: {e}"
