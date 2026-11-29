@@ -13,7 +13,7 @@ Built by **Axiom AI Studio (QwikZen)**
 
 ## 🌐 Live Demo
 
-- **Link:** https://ash-fusion-qualified-cathedral.trycloudflare.com
+- **Link:** https://altered-board-contractor-combo.trycloudflare.com
 - **Username:** anything
 - **Password:** `RfXL7JRpan_i`
 
