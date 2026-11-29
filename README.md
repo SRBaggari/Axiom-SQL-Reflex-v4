@@ -26,6 +26,12 @@ table can be opened and browsed.
 > tunnel restarts. If it does not open, the demo is offline; you can run the
 > app yourself with the [setup steps](#-environment-setup) below.
 
+**Getting a new link:** double-click `start_demo.bat` (needs
+`winget install Cloudflare.cloudflared` once). It starts the app and the
+tunnel and prints the new link, already copied to the clipboard. Keep that
+window open; closing it takes the site offline. Then paste the new link
+above.
+
 ---
 
 ## Overview
